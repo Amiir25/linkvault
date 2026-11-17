@@ -1,0 +1,164 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- BetterAuth ---------- #
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+
+// ---------- LinkVault ---------- #
+
+enum Platform {
+  INSTAGRAM
+  X
+  YOUTUBE
+  TIKTOK
+  REDDIT
+  LINKEDIN
+  FACEBOOK
+  PINTEREST
+  GITHUB
+  WEB
+  OTHER
+}
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  links    Link[]
+  folders  Folder[]
+  tags     Tag[]
+  sessions Session[]
+  accounts Account[]
+
+  @@map("user")
+}
+
+model Folder {
+  id        String   @id @default(cuid())
+  userId    String
+  parentId  String?
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent   Folder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children Folder[] @relation("FolderTree")
+  links    Link[]
+
+  @@unique([userId, parentId, name])
+  @@index([userId])
+  @@index([parentId])
+}
+
+model Tag {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  createdAt DateTime @default(now())
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  links Link[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model Link {
+  id            String    @id @default(cuid())
+  userId        String
+  folderId      String?
+
+  url           String
+  normalizedUrl String    // lowercased host, tracking params stripped; used for dedupe
+  title         String?
+  description   String?
+  notes         String?   // your own comments on why you saved it
+  imageUrl      String?
+  faviconUrl    String?
+  siteName      String?
+  platform      Platform  @default(WEB)
+
+  isFavorite    Boolean   @default(false)
+  isArchived    Boolean   @default(false)
+  savedAt       DateTime  @default(now()) // when you saved it (useful for imports)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Generated column, created in a raw SQL migration (see below)
+  searchVector  Unsupported("tsvector")?
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folder Folder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  tags   Tag[]
+
+  @@unique([userId, normalizedUrl])
+  @@index([userId, savedAt(sort: Desc)])
+  @@index([userId, folderId])
+  @@index([userId, platform])
+  @@index([searchVector], type: Gin)
+}
