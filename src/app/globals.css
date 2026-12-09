@@ -170,3 +170,10 @@
     @apply bg-background font-sans text-on-background antialiased;
   }
 }
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
