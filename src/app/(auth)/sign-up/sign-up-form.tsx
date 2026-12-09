@@ -1,93 +1,56 @@
 "use client";
 
 import { useActionState } from "react";
+import { Button } from "@/components/button";
+import { FormAlert } from "@/components/form-alert";
+import { Input } from "@/components/input";
+import { PasswordInput } from "@/components/password-input";
 import { signUpAction, type SignUpState } from "./actions";
 
 const initialState: SignUpState = {};
 
 export function SignUpForm() {
-  const [state, formAction, pending] = useActionState(
-    signUpAction,
-    initialState,
-  );
+  const [state, formAction, pending] = useActionState(signUpAction, initialState);
 
   return (
-    <form action={formAction} className="space-y-4">
-      {state.error && (
-        <p
-          role="alert"
-          className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"
-        >
-          {state.error}
-        </p>
-      )}
+    <form action={formAction} noValidate className="flex flex-col gap-gutter-md">
+      <Input
+        label="Name"
+        name="name"
+        autoComplete="name"
+        placeholder="Maya Lin"
+        required
+        defaultValue={state.values?.name}
+        error={state.fieldErrors?.name}
+      />
 
-      {/* Name */}
-      <div className="space-y-1">
-        <label htmlFor="name" className="text-sm font-medium">
-          Name
-        </label>
-        <input
-          id="name"
-          name="name"
-          autoComplete="name"
-          required
-          defaultValue={state.values?.name}
-          className="w-full rounded-md border border-neutral-300 px-3 py-2"
-        />
+      <Input
+        label="Email"
+        name="email"
+        type="email"
+        inputMode="email"
+        autoComplete="email"
+        placeholder="maya@example.com"
+        required
+        defaultValue={state.values?.email}
+        error={state.fieldErrors?.email}
+      />
 
-        {state.fieldErrors?.name && (
-          <p className="text-sm text-red-600">{state.fieldErrors.name}</p>
-        )}
-      </div>
+      <PasswordInput
+        label="Password"
+        name="password"
+        autoComplete="new-password"
+        placeholder="Create a password"
+        required
+        hint="At least 8 characters"
+        error={state.fieldErrors?.password}
+      />
 
-      {/* Email */}
-      <div className="space-y-1">
-        <label htmlFor="email" className="text-sm font-medium">
-          Email
-        </label>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          defaultValue={state.values?.email}
-          className="w-full rounded-md border border-neutral-300 px-3 py-2"
-        />
+      {state.error && <FormAlert>{state.error}</FormAlert>}
 
-        {state.fieldErrors?.email && (
-          <p className="text-sm text-red-600">{state.fieldErrors.email}</p>
-        )}
-      </div>
-
-      {/* Password */}
-      <div className="space-y-1">
-        <label htmlFor="password" className="text-sm font-medium">
-          Password
-        </label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="password"
-          required
-          minLength={8}
-          className="w-full rounded-md border border-neutral-300 px-3 py-2"
-        />
-
-        {state.fieldErrors?.password && (
-          <p className="text-sm text-red-600">{state.fieldErrors.password}</p>
-        )}
-      </div>
-
-      <button
-        type="submit"
-        disabled={pending}
-        className="w-full rounded-md bg-black px-4 py-2 font-medium text-white hover:bg-neutral-800 disabled:opacity-60"
-      >
-        {pending ? "Loading..." : "Create account"}
-      </button>
+      <Button type="submit" disabled={pending}>
+        {pending ? "Creating account…" : "Create account"}
+      </Button>
     </form>
   );
 }
