@@ -1,25 +1,16 @@
-import { RedirectIfSignedIn } from "../redirect-if-signed-in";
-import { SignUpForm } from "./sign-up-form";
+// src/app/(auth)/sign-up/page.tsx (temporary)
 import Link from "next/link";
-import { Suspense } from "react";
-
-
+import { SignUpForm } from "./sign-up-form";
 
 export default function SignUpPage() {
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 p-6">
-      <Suspense>
-        <RedirectIfSignedIn />
-      </Suspense>
-
-      <h1 className="text-2xl font-bold">Create your account</h1>
+    <>
+      <h1 className="text-headline-lg text-on-surface">Create your account</h1>
       <SignUpForm />
-      <p className="text-sm text-neutral-600">
+      <p className="text-body-md text-on-surface-variant">
         Already have an account?{" "}
-        <Link href="/sign-in" className="font-medium underline">
-          Sign in
-        </Link>
+        <Link href="/sign-in" className="font-medium underline">Sign in</Link>
       </p>
-    </main>
+    </>
   );
 }
