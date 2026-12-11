@@ -14,11 +14,13 @@ export type LinkFormValues = {
   title: string;
   notes: string;
   isFavorite: boolean;
+  folderId: string;
+  tags: string[];
 };
 
 export type LinkFormState = {
   error?: string;
-  fieldErrors?: Partial<Record<"url" | "title" | "notes", string>>;
+  fieldErrors?: Partial<Record<"url" | "title" | "notes" | "folderId" | "tags", string>>;
   values?: LinkFormValues;
 };
 

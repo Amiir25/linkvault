@@ -1,3 +1,4 @@
+// src/app/(app)/links/actions.ts
 "use server";
 
 import { redirect } from "next/navigation";
@@ -8,6 +9,7 @@ import { requireSession } from "@/lib/session";
 import { normalizeUrl } from "@/lib/links/normalize-url";
 import { detectPlatform } from "@/lib/links/detect-platform";
 import { fetchLinkMetadata } from "@/lib/links/fetch-metadata";
+import { normalizeTags } from "@/lib/links/tags";
 import {
   URL_ERROR,
   linkSchema,
@@ -17,19 +19,87 @@ import {
 
 const DUPLICATE = "You've already saved this link.";
 const GENERIC = "Something went wrong. Please try again.";
+const GONE = "This link no longer exists.";
+
+type FieldErrors = NonNullable<LinkFormState["fieldErrors"]>;
 
 function readForm(formData: FormData) {
   const raw = {
     url: String(formData.get("url") ?? ""),
     title: String(formData.get("title") ?? ""),
     notes: String(formData.get("notes") ?? ""),
+    folderId: String(formData.get("folderId") ?? "").trim(),
   };
+  const rawTags = formData.getAll("tags").map(String);
   const isFavorite = formData.get("isFavorite") === "on";
-  return { raw, isFavorite, values: { ...raw, isFavorite } };
+  return { raw, rawTags, isFavorite, values: { ...raw, tags: rawTags, isFavorite } };
 }
 
-function isUniqueViolation(e: unknown) {
-  return e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
+type Parsed =
+  | { ok: false; fieldErrors: FieldErrors }
+  | {
+      ok: true;
+      data: {
+        url: string;
+        normalizedUrl: string;
+        title: string;
+        notes: string;
+        folderId: string | null;
+        tags: string[];
+      };
+    };
+
+async function parseInput(userId: string, form: ReturnType<typeof readForm>): Promise<Parsed> {
+  const fieldErrors: FieldErrors = {};
+
+  const parsed = linkSchema.safeParse(form.raw);
+  if (!parsed.success) Object.assign(fieldErrors, toFieldErrors(parsed.error));
+
+  const tagResult = normalizeTags(form.rawTags);
+  if (tagResult.error) fieldErrors.tags = tagResult.error;
+
+  // The folder must be one of THIS user's folders: never trust the posted id
+  let folderId: string | null = null;
+  if (form.raw.folderId) {
+    const folder = await prisma.folder.findFirst({
+      where: { id: form.raw.folderId, userId },
+      select: { id: true },
+    });
+    if (folder) folderId = folder.id;
+    else fieldErrors.folderId = "Choose one of your folders.";
+  }
+
+  if (!parsed.success || Object.keys(fieldErrors).length > 0) {
+    return { ok: false, fieldErrors };
+  }
+
+  const normalized = normalizeUrl(parsed.data.url);
+  if (!normalized) return { ok: false, fieldErrors: { url: URL_ERROR } };
+
+  return {
+    ok: true,
+    data: {
+      ...normalized,
+      title: parsed.data.title,
+      notes: parsed.data.notes,
+      folderId,
+      tags: tagResult.tags,
+    },
+  };
+}
+
+const tagWhere = (userId: string, name: string) => ({ userId_name: { userId, name } });
+
+const connectOrCreate = (userId: string, names: string[]) =>
+  names.map((name) => ({ where: tagWhere(userId, name), create: { userId, name } }));
+
+function isKnownError(e: unknown, code: string) {
+  return e instanceof Prisma.PrismaClientKnownRequestError && e.code === code;
+}
+
+function revalidateAll() {
+  revalidatePath("/dashboard");
+  revalidatePath("/folders");
 }
 
 export async function createLinkAction(
@@ -37,47 +107,45 @@ export async function createLinkAction(
   formData: FormData
 ): Promise<LinkFormState> {
   const { user } = await requireSession();
-  const { raw, isFavorite, values } = readForm(formData);
+  const form = readForm(formData);
 
-  const parsed = linkSchema.safeParse(raw);
-  if (!parsed.success) return { fieldErrors: toFieldErrors(parsed.error), values };
-
-  const normalized = normalizeUrl(parsed.data.url);
-  if (!normalized) return { fieldErrors: { url: URL_ERROR }, values };
+  const result = await parseInput(user.id, form);
+  if (!result.ok) return { fieldErrors: result.fieldErrors, values: form.values };
+  const { data } = result;
 
   const existing = await prisma.link.findUnique({
-    where: {
-      userId_normalizedUrl: { userId: user.id, normalizedUrl: normalized.normalizedUrl },
-    },
+    where: { userId_normalizedUrl: { userId: user.id, normalizedUrl: data.normalizedUrl } },
     select: { id: true },
   });
-  if (existing) return { error: DUPLICATE, values };
+  if (existing) return { error: DUPLICATE, values: form.values };
 
-  const metadata = await fetchLinkMetadata(normalized.url);
+  const metadata = await fetchLinkMetadata(data.url);
 
   try {
     await prisma.link.create({
       data: {
         userId: user.id,
-        url: normalized.url,
-        normalizedUrl: normalized.normalizedUrl,
-        title: parsed.data.title,
+        url: data.url,
+        normalizedUrl: data.normalizedUrl,
+        title: data.title,
         description: metadata?.description,
-        notes: parsed.data.notes || undefined,
+        notes: data.notes || undefined,
         imageUrl: metadata?.imageUrl,
         faviconUrl: metadata?.faviconUrl,
         siteName: metadata?.siteName,
-        platform: detectPlatform(normalized.url),
-        isFavorite,
+        platform: detectPlatform(data.url),
+        isFavorite: form.isFavorite,
+        folderId: data.folderId,
+        tags: { connectOrCreate: connectOrCreate(user.id, data.tags) },
       },
     });
   } catch (e) {
-    if (isUniqueViolation(e)) return { error: DUPLICATE, values };
+    if (isKnownError(e, "P2002")) return { error: DUPLICATE, values: form.values };
     console.error(e);
-    return { error: GENERIC, values };
+    return { error: GENERIC, values: form.values };
   }
 
-  revalidatePath("/dashboard");
+  revalidateAll();
   redirect("/dashboard");
 }
 
@@ -87,66 +155,67 @@ export async function updateLinkAction(
   formData: FormData
 ): Promise<LinkFormState> {
   const { user } = await requireSession();
-  const { raw, isFavorite, values } = readForm(formData);
+  const form = readForm(formData);
 
-  const parsed = linkSchema.safeParse(raw);
-  if (!parsed.success) return { fieldErrors: toFieldErrors(parsed.error), values };
-
-  const normalized = normalizeUrl(parsed.data.url);
-  if (!normalized) return { fieldErrors: { url: URL_ERROR }, values };
+  const result = await parseInput(user.id, form);
+  if (!result.ok) return { fieldErrors: result.fieldErrors, values: form.values };
+  const { data } = result;
 
   const current = await prisma.link.findFirst({
     where: { id, userId: user.id },
-    select: { url: true, normalizedUrl: true },
+    select: { url: true, normalizedUrl: true, tags: { select: { name: true } } },
   });
-  if (!current) return { error: "This link no longer exists.", values };
+  if (!current) return { error: GONE, values: form.values };
 
-  const urlChanged = normalized.url !== current.url;
-  const keyChanged = normalized.normalizedUrl !== current.normalizedUrl;
-  const source: Prisma.LinkUpdateManyMutationInput = {};
+  const currentTags = current.tags.map((t) => t.name);
+  const added = data.tags.filter((t) => !currentTags.includes(t));
+  const removed = currentTags.filter((t) => !data.tags.includes(t));
+
+  const changes: Prisma.LinkUncheckedUpdateInput = {
+    title: data.title,
+    notes: data.notes || null,
+    isFavorite: form.isFavorite,
+    folderId: data.folderId,
+    tags: {
+      connectOrCreate: connectOrCreate(user.id, added),
+      disconnect: removed.map((name) => tagWhere(user.id, name)),
+    },
+  };
+
+  const urlChanged = data.url !== current.url;
+  const keyChanged = data.normalizedUrl !== current.normalizedUrl;
 
   if (urlChanged || keyChanged) {
-    source.url = normalized.url;
-    source.normalizedUrl = normalized.normalizedUrl;
-    source.platform = detectPlatform(normalized.url);
+    changes.url = data.url;
+    changes.normalizedUrl = data.normalizedUrl;
+    changes.platform = detectPlatform(data.url);
   }
 
   // Only a genuinely different link needs a duplicate check and fresh metadata
   if (keyChanged) {
     const duplicate = await prisma.link.findUnique({
-      where: {
-        userId_normalizedUrl: { userId: user.id, normalizedUrl: normalized.normalizedUrl },
-      },
+      where: { userId_normalizedUrl: { userId: user.id, normalizedUrl: data.normalizedUrl } },
       select: { id: true },
     });
-    if (duplicate) return { error: DUPLICATE, values };
+    if (duplicate) return { error: DUPLICATE, values: form.values };
 
-    const metadata = await fetchLinkMetadata(normalized.url);
-    // null (not undefined) so stale data from the old URL is cleared
-    source.description = metadata?.description ?? null;
-    source.imageUrl = metadata?.imageUrl ?? null;
-    source.faviconUrl = metadata?.faviconUrl ?? null;
-    source.siteName = metadata?.siteName ?? null;
+    const metadata = await fetchLinkMetadata(data.url);
+    changes.description = metadata?.description ?? null;
+    changes.imageUrl = metadata?.imageUrl ?? null;
+    changes.faviconUrl = metadata?.faviconUrl ?? null;
+    changes.siteName = metadata?.siteName ?? null;
   }
 
   try {
-    const { count } = await prisma.link.updateMany({
-      where: { id, userId: user.id },
-      data: {
-        ...source,
-        title: parsed.data.title,
-        notes: parsed.data.notes || null,
-        isFavorite,
-      },
-    });
-    if (count === 0) return { error: "This link no longer exists.", values };
+    await prisma.link.update({ where: { id, userId: user.id }, data: changes });
   } catch (e) {
-    if (isUniqueViolation(e)) return { error: DUPLICATE, values };
+    if (isKnownError(e, "P2002")) return { error: DUPLICATE, values: form.values };
+    if (isKnownError(e, "P2025")) return { error: GONE, values: form.values };
     console.error(e);
-    return { error: GENERIC, values };
+    return { error: GENERIC, values: form.values };
   }
 
-  revalidatePath("/dashboard");
+  revalidateAll();
   redirect("/dashboard");
 }
 
@@ -163,7 +232,7 @@ export async function deleteLinkAction(
     return { error: GENERIC };
   }
 
-  revalidatePath("/dashboard");
-  if (goToDashboard) redirect("/dashboard"); // outside try/catch
+  revalidateAll();
+  if (goToDashboard) redirect("/dashboard");
   return {};
 }

@@ -1,3 +1,4 @@
+// src/app/(app)/links/link-form.tsx
 "use client";
 
 import { useActionState, type ReactNode } from "react";
@@ -8,18 +9,24 @@ import { Input } from "@/components/input";
 import { SwitchField } from "@/components/switch-field";
 import { Textarea } from "@/components/textarea";
 import type { LinkFormState, LinkFormValues } from "@/lib/links/link-schema";
+import { FolderSelect, type FolderOption } from "./folder-select";
+import { TagInput, type TagSuggestion } from "./tag-input";
 
 type LinkFormProps = {
   action: (prev: LinkFormState, formData: FormData) => Promise<LinkFormState>;
+  folders: FolderOption[];
+  tagSuggestions: TagSuggestion[];
   initialValues?: LinkFormValues;
   submitLabel: string;
   pendingLabel: string;
   urlHint?: string;
-  footer?: ReactNode; // rendered below the form, inside the card
+  footer?: ReactNode;
 };
 
 export function LinkForm({
   action,
+  folders,
+  tagSuggestions,
   initialValues,
   submitLabel,
   pendingLabel,
@@ -54,6 +61,19 @@ export function LinkForm({
           required
           defaultValue={state.values?.title}
           error={state.fieldErrors?.title}
+        />
+
+        <FolderSelect
+          options={folders}
+          defaultValue={state.values?.folderId ?? ""}
+          error={state.fieldErrors?.folderId}
+        />
+
+        <TagInput
+          name="tags"
+          initialTags={state.values?.tags ?? []}
+          suggestions={tagSuggestions}
+          error={state.fieldErrors?.tags}
         />
 
         <Textarea
