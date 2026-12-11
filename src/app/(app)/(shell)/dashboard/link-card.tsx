@@ -1,6 +1,7 @@
 import { FavoriteButton } from "./favorite-button";
 import { PLATFORM_META } from "./platform-meta";
 import type { Platform } from "@/generated/prisma/client";
+import { CardMenu } from "./card-menu";
 
 export type LinkCardData = {
   id: string;
@@ -22,7 +23,10 @@ function hostnameOf(url: string) {
 export function LinkCard({ link }: { link: LinkCardData }) {
   const { label, icon: Icon } = PLATFORM_META[link.platform];
   const host = hostnameOf(link.url);
-  const source = link.platform === "WEB" || link.platform === "OTHER" ? `${label} · ${host}` : label;
+  const source =
+    link.platform === "WEB" || link.platform === "OTHER"
+      ? `${label} · ${host}`
+      : label;
 
   return (
     <article className="flex h-full flex-col gap-3 rounded-lg border border-outline-variant/40 bg-surface-container-lowest p-3.5 shadow-card transition-shadow hover:shadow-md">
@@ -37,7 +41,10 @@ export function LinkCard({ link }: { link: LinkCardData }) {
             {link.title || host}
           </a>
         </h2>
-        <FavoriteButton linkId={link.id} isFavorite={link.isFavorite} />
+        <div className="-mr-2 -mt-2 flex shrink-0 items-center">
+          <FavoriteButton linkId={link.id} isFavorite={link.isFavorite} />
+          <CardMenu linkId={link.id} title={link.title || host} />
+        </div>
       </div>
 
       <p className="flex items-center gap-1.5 text-body-sm text-on-surface-variant">
@@ -46,7 +53,9 @@ export function LinkCard({ link }: { link: LinkCardData }) {
       </p>
 
       {link.notes && (
-        <p className="line-clamp-2 text-body-md text-on-surface-variant">{link.notes}</p>
+        <p className="line-clamp-2 text-body-md text-on-surface-variant">
+          {link.notes}
+        </p>
       )}
     </article>
   );

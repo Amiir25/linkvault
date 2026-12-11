@@ -20,7 +20,7 @@ export function FavoriteButton({
   }
 
   return (
-    <form action={action} className="-mr-2 -mt-2 shrink-0">
+    <form action={action}>
       <button
         type="submit"
         aria-pressed={optimistic}
