@@ -1,7 +1,7 @@
-// src/app/(app)/links/new/page.tsx
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { NewLinkForm } from "./new-link-form";
+import { createLinkAction } from "../actions";
+import { LinkForm } from "../link-form";
 
 export default function NewLinkPage() {
   return (
@@ -19,7 +19,12 @@ export default function NewLinkPage() {
 
       <main>
         <article className="rounded-xl border border-outline-variant/40 bg-surface-container-lowest p-gutter-lg shadow-sm">
-          <NewLinkForm />
+          <LinkForm
+            action={createLinkAction}
+            submitLabel="Save link"
+            pendingLabel="Saving…"
+            urlHint="Paste a link from anywhere."
+          />
         </article>
       </main>
     </div>
